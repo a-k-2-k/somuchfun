@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: zillow-agent-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: node dist/server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: zillow-agent-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: zillow-agent-redis
+          property: connectionString
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: FIRECRAWL_API_KEY
+        sync: false
+
+  - type: worker
+    name: zillow-agent-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: node dist/worker.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        fromDatabase:
+          name: zillow-agent-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: zillow-agent-redis
+          property: connectionString
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: FIRECRAWL_API_KEY
+        sync: false
+
+  - type: redis
+    name: zillow-agent-redis
+    maxmemoryPolicy: allkeys-lru
+
+databases:
+  - name: zillow-agent-db
+    databaseName: zillow_agent
+    user: zillow_agent
