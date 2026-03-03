@@ -51,17 +51,20 @@ export async function runZillowWorkflow(runId: string): Promise<void> {
   logger.info({ runId, traceId: run.trace_id, params }, "workflow started");
 
   try {
+    let scrapeDiagnostics: string[] = [];
+
     state.params = await executeStep(state, "input", async () => {
       return normalizeParams(params);
     });
 
-    state.rawListings = await executeStep(state, "scrape", async () => {
+    const scrapeOutput = await executeStep(state, "scrape", async () => {
       const firecrawl = await firecrawlScrapeTool.run({
         params: state.params,
         limit: state.params.limit ?? env.DEFAULT_LISTING_LIMIT
       });
 
       const cards = [...firecrawl.cards];
+      const diagnostics = [...firecrawl.errors];
       const visited = firecrawl.visitedUrls.map((url) => ({
         url,
         status: "firecrawl",
@@ -79,6 +82,7 @@ export async function runZillowWorkflow(runId: string): Promise<void> {
             cards.push(card);
           }
         }
+        diagnostics.push(...fallback.errors);
 
         for (const url of fallback.visitedUrls) {
           visited.push({ url, status: "playwright", contentHash: sha256(url) });
@@ -86,8 +90,21 @@ export async function runZillowWorkflow(runId: string): Promise<void> {
       }
 
       await upsertVisitedUrls(runId, visited);
-      return cards.slice(0, state.params.limit ?? env.DEFAULT_LISTING_LIMIT);
+      return {
+        cards: cards.slice(0, state.params.limit ?? env.DEFAULT_LISTING_LIMIT),
+        diagnostics
+      };
     });
+    state.rawListings = scrapeOutput.cards;
+    scrapeDiagnostics = scrapeOutput.diagnostics;
+
+    if (env.REQUIRE_NON_EMPTY_SCRAPE && state.rawListings.length === 0) {
+      throw new Error(
+        `scrape returned 0 listings${
+          scrapeDiagnostics.length > 0 ? `: ${scrapeDiagnostics.join(" | ")}` : ""
+        }`
+      );
+    }
 
     state.parsedListings = await executeStep(state, "parse", async () => {
       const parsed = await parseListingsTool.run({
@@ -165,7 +182,11 @@ export async function runZillowWorkflow(runId: string): Promise<void> {
 
     const report = await executeStep(state, "report", async () => {
       const topPicks = state.rankedListings.slice(0, 10);
-      const marketInsights = buildMarketInsights(state, state.params.location);
+      const marketInsights = buildMarketInsights(
+        state,
+        state.params.location,
+        scrapeDiagnostics
+      );
       const summaryMarkdown = buildMarkdownSummary(topPicks, marketInsights, state.params);
 
       const output: MarketReport = {
@@ -236,7 +257,11 @@ function normalizeParams(params: SearchParams): SearchParams {
   };
 }
 
-function buildMarketInsights(state: WorkflowState, location: string): string[] {
+function buildMarketInsights(
+  state: WorkflowState,
+  location: string,
+  scrapeDiagnostics: string[]
+): string[] {
   const prices = state.parsedListings.map((listing) => listing.price);
   const medPrice = prices.length ? median(prices) : 0;
   const avgDom =
@@ -249,11 +274,25 @@ function buildMarketInsights(state: WorkflowState, location: string): string[] {
     state.rankedListings.reduce((acc, row) => acc + row.valueIndex, 0) /
     Math.max(1, state.rankedListings.length);
 
-  return [
+  const insights = [
     `${location}: median observed list price is $${Math.round(medPrice).toLocaleString()}.`,
     `Average days on market across parsed listings is ${Math.round(avgDom)} days.`,
     `Average value index for eligible listings is ${avgValueIndex.toFixed(1)}.`
   ];
+
+  if (state.rawListings.length === 0) {
+    insights.push("No listings were scraped for this run.");
+  }
+
+  if (state.rawListings.length > 0 && state.parsedListings.length === 0) {
+    insights.push("Listings were scraped but none passed parser validation.");
+  }
+
+  if (scrapeDiagnostics.length > 0) {
+    insights.push(`Scrape diagnostics: ${scrapeDiagnostics.slice(0, 3).join(" | ")}.`);
+  }
+
+  return insights;
 }
 
 function buildMarkdownSummary(

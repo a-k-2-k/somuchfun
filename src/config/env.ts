@@ -16,7 +16,11 @@ const envSchema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().default(2),
   SCRAPE_COMPLETENESS_MIN: z.coerce.number().default(5),
   DEFAULT_LISTING_LIMIT: z.coerce.number().default(50),
-  RAG_TOP_K: z.coerce.number().default(5)
+  RAG_TOP_K: z.coerce.number().default(5),
+  REQUIRE_NON_EMPTY_SCRAPE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true")
 });
 
 export const env = envSchema.parse(process.env);

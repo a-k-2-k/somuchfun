@@ -8,11 +8,14 @@ Deploy-ready Zillow analysis backend with Firecrawl-first scraping, Playwright f
   - `GET /v1/runs/:runId`
   - `GET /v1/runs/:runId/report`
   - `POST /v1/runs/:runId/retry`
+- Health endpoints:
+  - `GET /healthz` (DB/Redis/worker heartbeat detail)
+  - `GET /readyz` (dependency readiness)
 - Workflow steps:
   - `input -> scrape -> parse -> enrich -> filter -> report`
 - Tools:
-  - Firecrawl scrape tool
-  - Playwright fallback scrape tool
+  - Firecrawl scrape tool (with dynamic page actions)
+  - Playwright fallback scrape tool (scroll + JSON extraction)
   - Listing parser tool
   - LLM enrichment tool
   - Deterministic ranking tool
@@ -36,27 +39,30 @@ Deploy-ready Zillow analysis backend with Firecrawl-first scraping, Playwright f
 - OpenAI (enrichment + embeddings)
 - Firecrawl + Playwright
 
-## Quick start (local)
+## Local deployment quick start
 1. Copy env file:
    - `cp .env.example .env`
-2. Start infra:
-   - `docker compose up -d`
+2. Start local infra:
+   - PostgreSQL + Redis (Docker or Homebrew services)
 3. Install dependencies:
    - `pnpm install`
-4. Run migration:
+4. Install Playwright browser:
+   - `pnpm exec playwright install chromium`
+5. Run migration:
    - `pnpm migrate`
-5. Start API and worker in separate terminals:
-   - `pnpm dev:web`
-   - `pnpm dev:worker`
+6. Build and run in production mode:
+   - `pnpm build`
+   - Terminal A: `pnpm start:web`
+   - Terminal B: `pnpm start:worker`
 
 ## Required env vars
 See `.env.example`.
 
-Minimum required for useful runs:
+Minimum required for meaningful runs:
 - `DATABASE_URL`
 - `REDIS_URL`
-- `OPENAI_API_KEY`
-- `FIRECRAWL_API_KEY` (optional but recommended; if omitted, scraper falls back quickly to Playwright)
+- `OPENAI_API_KEY` (improves enrichment)
+- `FIRECRAWL_API_KEY` (improves scrape yield)
 
 ## API examples
 ### Create run
@@ -93,6 +99,8 @@ curl -X POST http://localhost:3000/v1/runs/<RUN_ID>/retry
 - `pnpm eval:smoke`
 - `pnpm eval:faithfulness`
 
+Note: `faithfulness` requires non-empty `topPicks`; if empty, improve scraping signal and provider keys first.
+
 ## Deployment (Render)
 - Use `render.yaml` blueprint.
 - Provision secret env vars:
@@ -102,16 +110,9 @@ curl -X POST http://localhost:3000/v1/runs/<RUN_ID>/retry
   - `pnpm migrate`
 
 ## Operational notes
-- Web service exposes `/healthz` with last worker heartbeat timestamp.
+- `/healthz` includes DB/Redis/worker status.
 - Worker updates heartbeat every 15 seconds.
 - Queue retries failed jobs with exponential backoff.
-
-## Assumptions made
-- API-first backend only (no frontend in v1).
-- OpenAI models are defaults for enrichment and embeddings.
-- Firecrawl API may return variable shapes; parser is defensive.
-- Zillow extraction depends on page structure and usage terms.
-- RAG is implemented over historical listing embeddings in pgvector and used during ranking.
 
 ## Legal and compliance
 Use Zillow scraping only if your use complies with Zillow terms, robots policy, and local regulations. This project leaves access control and tenant isolation to later phases.

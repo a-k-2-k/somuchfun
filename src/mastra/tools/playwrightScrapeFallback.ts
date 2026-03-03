@@ -1,12 +1,12 @@
 import { chromium } from "playwright";
 import { z } from "zod";
 import { createTool } from "./types";
-import {
-  rawListingCardSchema,
-  SearchParams,
-  searchParamsSchema
-} from "../../db/schema";
+import { rawListingCardSchema, searchParamsSchema } from "../../db/schema";
 import { buildZillowSearchUrl, canonicalizeUrl } from "../../utils/zillow";
+import {
+  extractListingCardsFromHtml,
+  extractListingUrlsFromText
+} from "../../utils/zillowExtract";
 
 const inputSchema = z.object({
   params: searchParamsSchema,
@@ -27,15 +27,26 @@ export const playwrightScrapeFallbackTool = createTool({
   outputSchema,
   async execute({ params, limit }) {
     const browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage();
+    const page = await browser.newPage({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+    });
     const searchUrl = buildZillowSearchUrl(params);
 
     try {
       await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
       await page.waitForTimeout(2000);
 
-      const cards = await page.evaluate((maxCount) => {
-        const cardElements = Array.from(document.querySelectorAll("article, li")).slice(0, maxCount * 3);
+      for (let i = 0; i < 3; i += 1) {
+        await page.mouse.wheel(0, 3000);
+        await page.waitForTimeout(800);
+      }
+
+      const html = await page.content();
+      const cardsFromJson = extractListingCardsFromHtml(html, "playwright-next-data", limit);
+
+      const domCards = await page.evaluate((maxCount) => {
+        const cardElements = Array.from(document.querySelectorAll("article, li")).slice(0, maxCount * 5);
         const parsed = [] as Array<Record<string, unknown>>;
 
         for (const el of cardElements) {
@@ -57,6 +68,7 @@ export const playwrightScrapeFallbackTool = createTool({
             bathsText: bathMatch?.[0],
             sqftText: sqftMatch?.[0],
             raw: {
+              source: "playwright-dom",
               textSample: text.slice(0, 300)
             }
           });
@@ -67,18 +79,38 @@ export const playwrightScrapeFallbackTool = createTool({
         return parsed;
       }, limit);
 
-      const normalized = cards
-        .map((card) => ({
-          ...card,
-          url: canonicalizeUrl(String(card.url))
-        }))
-        .filter((card, index, arr) => arr.findIndex((item) => item.url === card.url) === index);
+      const textUrls = extractListingUrlsFromText(html);
+
+      const cardsByUrl = new Map(cardsFromJson.map((card) => [card.url, card]));
+
+      for (const card of domCards) {
+        const normalizedUrl = canonicalizeUrl(String(card.url));
+        if (!cardsByUrl.has(normalizedUrl)) {
+          cardsByUrl.set(normalizedUrl, {
+            ...card,
+            url: normalizedUrl
+          });
+        }
+      }
+
+      for (const url of textUrls) {
+        if (!cardsByUrl.has(url)) {
+          cardsByUrl.set(url, {
+            url,
+            raw: {
+              source: "playwright-url-regex"
+            }
+          });
+        }
+      }
+
+      const cards = Array.from(cardsByUrl.values()).slice(0, limit);
 
       return {
         source: "playwright" as const,
-        cards: normalized,
+        cards,
         visitedUrls: [searchUrl],
-        errors: []
+        errors: cards.length === 0 ? ["No listings extracted from Playwright page"] : []
       };
     } catch (error) {
       return {

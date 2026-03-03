@@ -9,7 +9,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN pnpm build
 
-FROM node:20-bookworm-slim AS runtime
+FROM mcr.microsoft.com/playwright:v1.58.2-noble AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 

@@ -22,8 +22,13 @@ async function main(): Promise<void> {
 
   const report = row.report_json;
   const total = report.topPicks.length;
+
+  if (total === 0) {
+    throw new Error("faithfulness cannot be scored because topPicks is empty; improve scrape/parsing or provide provider keys");
+  }
+
   const grounded = report.topPicks.filter((pick) => /\$\d|value index/i.test(pick.summary)).length;
-  const score = total === 0 ? 0 : grounded / total;
+  const score = grounded / total;
 
   logger.info(
     {
@@ -42,6 +47,14 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  logger.error({ error }, "faithfulness eval failed");
+  logger.error(
+    {
+      error:
+        error instanceof Error
+          ? { message: error.message, stack: error.stack }
+          : { message: String(error) }
+    },
+    "faithfulness eval failed"
+  );
   process.exitCode = 1;
 });

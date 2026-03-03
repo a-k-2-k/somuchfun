@@ -7,7 +7,11 @@ import {
 } from "../../db/schema";
 import { env } from "../../config/env";
 import { withRetry } from "../../utils/retry";
-import { buildZillowSearchUrl, canonicalizeUrl } from "../../utils/zillow";
+import { buildZillowSearchUrl } from "../../utils/zillow";
+import {
+  extractListingCardsFromHtml,
+  extractListingUrlsFromText
+} from "../../utils/zillowExtract";
 
 const inputSchema = z.object({
   params: searchParamsSchema,
@@ -60,7 +64,12 @@ export const firecrawlScrapeTool = createTool({
         body: JSON.stringify({
           url: searchUrl,
           formats: ["markdown", "html"],
-          maxAge: 0
+          maxAge: 0,
+          actions: [
+            { type: "wait", milliseconds: 1500 },
+            { type: "scroll", direction: "down" },
+            { type: "wait", milliseconds: 1500 }
+          ]
         })
       });
 
@@ -73,36 +82,35 @@ export const firecrawlScrapeTool = createTool({
 
     const markdown = response.data?.markdown ?? "";
     const html = response.data?.html ?? "";
-    const urlMatches = new Set<string>();
 
-    const mdRegex = /(https:\/\/www\.zillow\.com\/homedetails\/[^\s)]+)/g;
-    let match: RegExpExecArray | null;
-    while ((match = mdRegex.exec(markdown)) !== null) {
-      urlMatches.add(canonicalizeUrl(match[1]));
+    const cardsFromJson = extractListingCardsFromHtml(html, "firecrawl-next-data", limit);
+    const urlsFromText = [...extractListingUrlsFromText(markdown), ...extractListingUrlsFromText(html)];
+
+    const cardsByUrl = new Map(cardsFromJson.map((card) => [card.url, card]));
+
+    for (const url of urlsFromText) {
+      if (!cardsByUrl.has(url)) {
+        cardsByUrl.set(url, {
+          url,
+          raw: {
+            source: "firecrawl-url-regex",
+            searchUrl
+          }
+        });
+      }
     }
 
-    const htmlRegex = /https:\/\/www\.zillow\.com\/homedetails\/[^"'\s<>]+/g;
-    const htmlMatches = html.match(htmlRegex) ?? [];
-    for (const url of htmlMatches) {
-      urlMatches.add(canonicalizeUrl(url));
-    }
-
-    const cards = Array.from(urlMatches)
-      .slice(0, limit)
-      .map((url) => ({
-        url,
-        raw: {
-          source: "firecrawl",
-          searchUrl
-        }
-      }));
+    const cards = Array.from(cardsByUrl.values()).slice(0, limit);
 
     return {
       source: "firecrawl" as const,
       cards,
       visitedUrls: [searchUrl],
       fallbackSuggested: cards.length < Math.min(limit, env.SCRAPE_COMPLETENESS_MIN),
-      errors: response.error ? [response.error] : []
+      errors: [
+        ...(response.error ? [response.error] : []),
+        ...(cards.length === 0 ? ["No listings extracted from Firecrawl response"] : [])
+      ]
     };
   }
 });
