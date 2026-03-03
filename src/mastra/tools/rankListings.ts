@@ -30,7 +30,7 @@ export const rankListingsTool = createTool({
   description: "Apply deterministic filtering and ranking to enriched listings",
   inputSchema,
   outputSchema,
-  async execute({ params, listings, enrichment, comparables }) {
+  async execute({ params, listings, enrichment, comparables = [] }) {
     const enrichmentById = new Map(enrichment.map((item) => [item.listingId, item]));
     const comparablesById = new Map(comparables.map((item) => [item.listingId, item]));
 

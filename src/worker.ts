@@ -1,7 +1,7 @@
 import { Job, Worker } from "bullmq";
 import { env } from "./config/env";
 import { logger } from "./utils/logger";
-import { QUEUE_NAME, redis, updateWorkerHeartbeat } from "./queue";
+import { QUEUE_NAME, REDIS_CONNECTION, redis, updateWorkerHeartbeat } from "./queue";
 import { runZillowWorkflow } from "./mastra/workflows/zillowWorkflow";
 
 type RunJob = {
@@ -16,7 +16,7 @@ const worker = new Worker<RunJob>(
     logger.info({ jobId: job.id, runId: job.data.runId }, "worker job completed");
   },
   {
-    connection: redis,
+    connection: REDIS_CONNECTION,
     concurrency: env.WORKER_CONCURRENCY
   }
 );

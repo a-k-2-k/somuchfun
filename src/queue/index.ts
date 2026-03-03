@@ -3,19 +3,21 @@ import IORedis from "ioredis";
 import { env } from "../config/env";
 
 export const QUEUE_NAME = "zillow-runs";
+export const JOB_NAME = "process-run" as const;
+export const REDIS_CONNECTION = { url: env.REDIS_URL };
 
 export const redis = new IORedis(env.REDIS_URL, {
   maxRetriesPerRequest: null,
   enableReadyCheck: false
 });
 
-export const runQueue = new Queue<{ runId: string }>(QUEUE_NAME, {
-  connection: redis
+export const runQueue = new Queue<{ runId: string }, void, typeof JOB_NAME>(QUEUE_NAME, {
+  connection: REDIS_CONNECTION
 });
 
 export async function enqueueRun(runId: string): Promise<void> {
   await runQueue.add(
-    "process-run",
+    JOB_NAME,
     { runId },
     {
       attempts: 3,
