@@ -15,6 +15,7 @@ import {
 } from "../../db/repositories";
 import {
   MarketReport,
+  RawListingCard,
   SearchParams,
   WorkflowStep,
   WorkflowState,
@@ -58,6 +59,18 @@ export async function runZillowWorkflow(runId: string): Promise<void> {
     });
 
     const scrapeOutput = await executeStep(state, "scrape", async () => {
+      if ((state.params.seedRawListings?.length ?? 0) > 0) {
+        const cards = state.params.seedRawListings!.map((seed) => ({
+          ...seed,
+          raw: { source: "seed-raw-listings" }
+        }));
+
+        return {
+          cards,
+          diagnostics: ["Using seedRawListings from request payload (network scrape skipped)"]
+        };
+      }
+
       const firecrawl = await firecrawlScrapeTool.run({
         params: state.params,
         limit: state.params.limit ?? env.DEFAULT_LISTING_LIMIT
@@ -91,7 +104,7 @@ export async function runZillowWorkflow(runId: string): Promise<void> {
 
       await upsertVisitedUrls(runId, visited);
       return {
-        cards: cards.slice(0, state.params.limit ?? env.DEFAULT_LISTING_LIMIT),
+        cards: cards.slice(0, state.params.limit ?? env.DEFAULT_LISTING_LIMIT) as RawListingCard[],
         diagnostics
       };
     });

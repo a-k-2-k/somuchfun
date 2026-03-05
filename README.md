@@ -80,6 +80,34 @@ curl -X POST http://localhost:3000/v1/runs \
   }'
 ```
 
+### Create run with seeded listings (dev mode)
+Use this when scrape providers are unavailable and you still want to iterate on parse/enrich/rank/report behavior:
+
+```bash
+curl -X POST http://localhost:3000/v1/runs \
+  -H 'content-type: application/json' \
+  -d '{
+    "location": "San Francisco CA",
+    "minPrice": 500000,
+    "maxPrice": 2500000,
+    "beds": 2,
+    "baths": 1,
+    "propertyType": "condo",
+    "seedRawListings": [
+      {
+        "url": "https://www.zillow.com/homedetails/example1",
+        "address": "123 Market St, San Francisco, CA 94105",
+        "priceText": "$1,150,000",
+        "bedsText": "2 bd",
+        "bathsText": "2 ba",
+        "sqftText": "1,050 sqft",
+        "zestimateText": "$1,180,000",
+        "daysOnMarketText": "12 days"
+      }
+    ]
+  }'
+```
+
 ### Get run status
 ```bash
 curl http://localhost:3000/v1/runs/<RUN_ID>

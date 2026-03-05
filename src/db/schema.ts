@@ -15,6 +15,18 @@ export type WorkflowStep = z.infer<typeof workflowStepSchema>;
 
 export const propertyTypeSchema = z.enum(["house", "condo", "townhome", "multi_family"]);
 
+export const seedRawListingSchema = z.object({
+  url: z.string().url(),
+  title: z.string().optional(),
+  address: z.string().optional(),
+  priceText: z.string().optional(),
+  bedsText: z.string().optional(),
+  bathsText: z.string().optional(),
+  sqftText: z.string().optional(),
+  zestimateText: z.string().optional(),
+  daysOnMarketText: z.string().optional()
+});
+
 export const searchParamsSchema = z.object({
   location: z.string().min(1),
   minPrice: z.number().int().positive().optional(),
@@ -22,7 +34,8 @@ export const searchParamsSchema = z.object({
   beds: z.number().nonnegative().optional(),
   baths: z.number().nonnegative().optional(),
   propertyType: propertyTypeSchema.optional(),
-  limit: z.number().int().min(1).max(250).optional()
+  limit: z.number().int().min(1).max(250).optional(),
+  seedRawListings: z.array(seedRawListingSchema).max(500).optional()
 });
 export type SearchParams = z.infer<typeof searchParamsSchema>;
 
