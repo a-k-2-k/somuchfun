@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zillow Agent Local Dashboard</title>
+    <style>
+      :root {
+        --bg: #0b1220;
+        --panel: #121a2b;
+        --ink: #e5ebf7;
+        --muted: #9db0d0;
+        --accent: #60a5fa;
+        --ok: #22c55e;
+        --warn: #f59e0b;
+        --bad: #ef4444;
+        --border: #22304a;
+      }
+      body {
+        margin: 0;
+        padding: 20px;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+        background: radial-gradient(circle at top right, #16233d, var(--bg));
+        color: var(--ink);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 360px 1fr;
+        gap: 16px;
+        max-width: 1300px;
+        margin: 0 auto;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+      }
+      .sub {
+        color: var(--muted);
+        margin-bottom: 14px;
+      }
+      label {
+        display: block;
+        margin-top: 10px;
+        margin-bottom: 6px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      input, select, textarea {
+        width: 100%;
+        box-sizing: border-box;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: #0c1527;
+        color: var(--ink);
+        padding: 8px;
+      }
+      textarea { min-height: 90px; }
+      .btns {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+        flex-wrap: wrap;
+      }
+      button {
+        border: 1px solid #2a4365;
+        background: #1d4ed8;
+        color: white;
+        border-radius: 8px;
+        padding: 8px 12px;
+        cursor: pointer;
+      }
+      button.alt { background: #334155; }
+      .pill {
+        display: inline-block;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 12px;
+      }
+      .ok { color: var(--ok); }
+      .warn { color: var(--warn); }
+      .bad { color: var(--bad); }
+      pre {
+        background: #0c1527;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px;
+        overflow: auto;
+        max-height: 520px;
+        font-size: 12px;
+      }
+      @media (max-width: 1000px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grid">
+      <div class="card">
+        <h1>Zillow Agent</h1>
+        <div class="sub">Local dashboard for API + worker verification</div>
+
+        <div id="health" class="pill">Checking health...</div>
+
+        <label>Location</label>
+        <input id="location" value="San Francisco CA" />
+
+        <label>Min Price</label>
+        <input id="minPrice" type="number" value="500000" />
+
+        <label>Max Price</label>
+        <input id="maxPrice" type="number" value="2500000" />
+
+        <label>Beds</label>
+        <input id="beds" type="number" value="2" />
+
+        <label>Baths</label>
+        <input id="baths" type="number" value="1" />
+
+        <label>Property Type</label>
+        <select id="propertyType">
+          <option value="condo">condo</option>
+          <option value="house">house</option>
+          <option value="townhome">townhome</option>
+          <option value="multi_family">multi_family</option>
+        </select>
+
+        <label>Seed Raw Listings (JSON array, optional)</label>
+        <textarea id="seedRawListings">[
+  {
+    "url": "https://www.zillow.com/homedetails/example1",
+    "address": "123 Market St, San Francisco, CA 94105",
+    "priceText": "$1,150,000",
+    "bedsText": "2 bd",
+    "bathsText": "2 ba",
+    "sqftText": "1,050 sqft",
+    "zestimateText": "$1,180,000",
+    "daysOnMarketText": "12 days"
+  },
+  {
+    "url": "https://www.zillow.com/homedetails/example2",
+    "address": "450 Howard St, San Francisco, CA 94105",
+    "priceText": "$980,000",
+    "bedsText": "2 bd",
+    "bathsText": "1 ba",
+    "sqftText": "920 sqft",
+    "zestimateText": "$995,000",
+    "daysOnMarketText": "8 days"
+  }
+]</textarea>
+
+        <div class="btns">
+          <button id="createRun">Create Run</button>
+          <button id="togglePoll" class="alt">Stop Polling</button>
+          <button id="reloadHealth" class="alt">Refresh Health</button>
+        </div>
+
+        <label>Current Run ID</label>
+        <input id="runId" placeholder="run UUID" />
+
+        <div class="btns">
+          <button id="fetchStatus" class="alt">Fetch Status</button>
+          <button id="fetchReport" class="alt">Fetch Report</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h1>Live Output</h1>
+        <div class="sub">Status and report payloads from the running backend</div>
+        <h3>Status</h3>
+        <pre id="statusOut">{}</pre>
+        <h3>Report</h3>
+        <pre id="reportOut">{}</pre>
+      </div>
+    </div>
+
+    <script>
+      const healthEl = document.getElementById('health');
+      const runIdEl = document.getElementById('runId');
+      const statusOut = document.getElementById('statusOut');
+      const reportOut = document.getElementById('reportOut');
+      let polling = true;
+      let pollTimer = null;
+
+      function jprint(el, data) {
+        el.textContent = JSON.stringify(data, null, 2);
+      }
+
+      async function refreshHealth() {
+        try {
+          const res = await fetch('/healthz');
+          const data = await res.json();
+          const ok = res.ok && data.ok;
+          healthEl.textContent = ok ? 'Healthy' : 'Unhealthy';
+          healthEl.className = 'pill ' + (ok ? 'ok' : 'bad');
+          healthEl.title = JSON.stringify(data.details || data, null, 2);
+        } catch (e) {
+          healthEl.textContent = 'Health check failed';
+          healthEl.className = 'pill bad';
+          healthEl.title = String(e);
+        }
+      }
+
+      function getPayload() {
+        const payload = {
+          location: document.getElementById('location').value,
+          minPrice: Number(document.getElementById('minPrice').value),
+          maxPrice: Number(document.getElementById('maxPrice').value),
+          beds: Number(document.getElementById('beds').value),
+          baths: Number(document.getElementById('baths').value),
+          propertyType: document.getElementById('propertyType').value
+        };
+
+        const seedText = document.getElementById('seedRawListings').value.trim();
+        if (seedText) {
+          payload.seedRawListings = JSON.parse(seedText);
+        }
+        return payload;
+      }
+
+      async function createRun() {
+        try {
+          const payload = getPayload();
+          const res = await fetch('/v1/runs', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          jprint(statusOut, data);
+          if (data.runId) {
+            runIdEl.value = data.runId;
+            if (polling) startPolling();
+          }
+        } catch (e) {
+          jprint(statusOut, { error: String(e) });
+        }
+      }
+
+      async function fetchStatus() {
+        const id = runIdEl.value.trim();
+        if (!id) return;
+        const res = await fetch(`/v1/runs/${id}`);
+        const data = await res.json();
+        jprint(statusOut, data);
+        return data;
+      }
+
+      async function fetchReport() {
+        const id = runIdEl.value.trim();
+        if (!id) return;
+        const res = await fetch(`/v1/runs/${id}/report`);
+        const data = await res.json();
+        jprint(reportOut, data);
+      }
+
+      function stopPolling() {
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = null;
+      }
+
+      function startPolling() {
+        stopPolling();
+        pollTimer = setInterval(async () => {
+          const data = await fetchStatus();
+          if (!data) return;
+          if (data.status === 'completed' || data.status === 'failed') {
+            await fetchReport();
+            stopPolling();
+          }
+        }, 1000);
+      }
+
+      document.getElementById('createRun').onclick = createRun;
+      document.getElementById('fetchStatus').onclick = fetchStatus;
+      document.getElementById('fetchReport').onclick = fetchReport;
+      document.getElementById('reloadHealth').onclick = refreshHealth;
+      document.getElementById('togglePoll').onclick = () => {
+        polling = !polling;
+        document.getElementById('togglePoll').textContent = polling ? 'Stop Polling' : 'Start Polling';
+        if (polling) startPolling();
+        else stopPolling();
+      };
+
+      refreshHealth();
+    </script>
+  </body>
+</html>

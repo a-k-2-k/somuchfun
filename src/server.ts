@@ -1,5 +1,6 @@
 import express from "express";
 import pinoHttp from "pino-http";
+import path from "path";
 import { env } from "./config/env";
 import { logger } from "./utils/logger";
 import { runsRouter, errorHandler } from "./api/routes/runs";
@@ -19,6 +20,12 @@ app.use(
     }
   })
 );
+
+app.use(express.static(path.resolve(process.cwd(), "public")));
+
+app.get("/", (_req, res) => {
+  res.sendFile(path.resolve(process.cwd(), "public/index.html"));
+});
 
 app.get("/healthz", async (_req, res) => {
   const details = {
